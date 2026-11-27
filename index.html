@@ -3,8 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>AR 수학 문제 스캐너</title>
-  <!-- Tesseract.js (OCR) & Math.js (수식 계산) CDN -->
+  <title>AR 수학 문제 스캐너 Pro</title>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mathjs@13.0.0/lib/browser/math.min.js"></script>
   <style>
@@ -19,303 +18,579 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background-color: #000;
+      background-color: #090d16;
       font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
     }
-    #camera-container {
+    #viewer-container {
       position: relative;
       width: 100vw;
       height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    /* 실시간 카메라 및 정지 화면 캔버스 */
+    video, canvas#snapshot-canvas, canvas#ar-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
     }
     video {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
       object-fit: cover;
     }
+    canvas#snapshot-canvas {
+      display: none;
+      background: #000;
+    }
     canvas#ar-overlay {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
+      z-index: 5;
+      cursor: pointer;
     }
-    /* 중앙 스캔 가이드 박스 */
-    #scan-guide {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      width: 82%;
-      height: 28%;
-      transform: translate(-50%, -50%);
-      border: 2px solid rgba(56, 189, 248, 0.75);
-      border-radius: 16px;
-      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
-      pointer-events: none;
-    }
-    #scan-guide::after {
-      content: "사각형 안에 수식을 맞춰주세요 (예: 12 + 34 = ?)";
-      position: absolute;
-      top: -32px;
-      left: 50%;
-      transform: translateX(-50%);
-      color: #e0f2fe;
-      font-size: 13px;
-      white-space: nowrap;
-      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
-    }
-    /* 상단 상태 표시바 */
+
+    /* 상단 상태바 */
     #status-bar {
       position: absolute;
       top: 16px;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(15, 23, 42, 0.8);
+      background: rgba(15, 23, 42, 0.88);
       color: #38bdf8;
-      padding: 8px 16px;
-      border-radius: 20px;
+      padding: 9px 18px;
+      border-radius: 24px;
       font-size: 13px;
       font-weight: 600;
-      border: 1px solid rgba(56, 189, 248, 0.4);
-      z-index: 10;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      z-index: 15;
       white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
     }
-    /* 하단 컨트롤 패널 */
+
+    /* 하단 컨트롤 버튼 */
     #controls {
       position: absolute;
       bottom: 24px;
       left: 50%;
       transform: translateX(-50%);
       display: flex;
-      gap: 12px;
-      z-index: 10;
+      gap: 10px;
+      z-index: 15;
+      width: 92%;
+      max-width: 460px;
+      justify-content: center;
     }
     button {
-      background: rgba(15, 23, 42, 0.85);
-      color: #fff;
+      background: rgba(15, 23, 42, 0.9);
+      color: #f8fafc;
       border: 1px solid rgba(56, 189, 248, 0.5);
-      padding: 10px 18px;
-      border-radius: 24px;
+      padding: 12px 16px;
+      border-radius: 28px;
       font-size: 14px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
-      backdrop-filter: blur(6px);
+      backdrop-filter: blur(8px);
+      transition: transform 0.1s, background 0.2s;
+      flex: 1;
+      white-space: nowrap;
     }
-    button.active {
+    button:active {
+      transform: scale(0.96);
+    }
+    button#scan-btn {
       background: #0284c7;
       border-color: #38bdf8;
+      color: #fff;
+      box-shadow: 0 0 15px rgba(2, 132, 199, 0.6);
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* 풀이 과정 모달 창 */
+    #solution-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 30;
+      align-items: flex-end;
+      justify-content: center;
+      backdrop-filter: blur(3px);
+    }
+    #solution-modal.open {
+      display: flex;
+    }
+    .modal-sheet {
+      background: #0f172a;
+      color: #f1f5f9;
+      width: 100%;
+      max-width: 520px;
+      border-top-left-radius: 24px;
+      border-top-right-radius: 24px;
+      padding: 24px 20px 32px;
+      border-top: 2px solid #38bdf8;
+      box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.6);
+      animation: slideUp 0.22s ease-out;
+    }
+    @keyframes slideUp {
+      from { transform: translateY(100%); }
+      to { transform: translateY(0); }
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+    .modal-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: #38bdf8;
+    }
+    .close-btn {
+      background: rgba(255, 255, 255, 0.1);
+      border: none;
+      color: #cbd5e1;
+      padding: 6px 12px;
+      border-radius: 12px;
+      font-size: 13px;
+      flex: none;
+    }
+    .problem-box {
+      background: #1e293b;
+      padding: 14px;
+      border-radius: 14px;
+      font-size: 20px;
+      font-weight: 800;
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .problem-box span.ans {
+      color: #38bdf8;
+    }
+    .steps-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 45vh;
+      overflow-y: auto;
+    }
+    .steps-list li {
+      background: rgba(30, 41, 59, 0.6);
+      border-left: 3px solid #0284c7;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 15px;
+      line-height: 1.5;
+      color: #e2e8f0;
+    }
+    .steps-list li strong {
+      color: #7dd3fc;
     }
   </style>
 </head>
 <body>
-  <div id="camera-container">
+  <div id="viewer-container">
     <video id="video" autoplay playsinline muted></video>
-    <div id="scan-guide"></div>
+    <canvas id="snapshot-canvas"></canvas>
     <canvas id="ar-overlay"></canvas>
-    <div id="status-bar">OCR 엔진 초기화 중...</div>
+
+    <div id="status-bar">OCR 엔진 준비 중...</div>
+
     <div id="controls">
-      <button id="toggle-scan" class="active">자동 스캔 ON</button>
-      <button id="clear-btn">화면 지우기</button>
+      <button id="scan-btn" disabled>스캔하기</button>
+      <button id="upload-btn" disabled>사진 업로드</button>
+      <button id="reset-btn" style="display: none;">카메라 복귀</button>
     </div>
   </div>
 
-  <!-- OCR 처리용 숨김 캔버스 -->
+  <!-- 풀이 과정 상세 모달 -->
+  <div id="solution-modal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <span class="modal-title">단계별 상세 풀이</span>
+        <button class="close-btn" id="close-modal">닫기</button>
+      </div>
+      <div class="problem-box">
+        <span id="modal-expr">12 + 34</span>
+        <span class="ans" id="modal-ans">= 46</span>
+      </div>
+      <ul class="steps-list" id="modal-steps"></ul>
+    </div>
+  </div>
+
+  <input type="file" id="file-input" accept="image/*" style="display: none;" />
   <canvas id="proc-canvas" style="display: none;"></canvas>
 
   <script>
     const video = document.getElementById('video');
+    const snapCanvas = document.getElementById('snapshot-canvas');
+    const snapCtx = snapCanvas.getContext('2d');
     const overlayCanvas = document.getElementById('ar-overlay');
     const overlayCtx = overlayCanvas.getContext('2d');
     const procCanvas = document.getElementById('proc-canvas');
     const procCtx = procCanvas.getContext('2d');
+
     const statusBar = document.getElementById('status-bar');
-    const toggleBtn = document.getElementById('toggle-scan');
-    const clearBtn = document.getElementById('clear-btn');
+    const scanBtn = document.getElementById('scan-btn');
+    const uploadBtn = document.getElementById('upload-btn');
+    const resetBtn = document.getElementById('reset-btn');
+    const fileInput = document.getElementById('file-input');
+
+    const modal = document.getElementById('solution-modal');
+    const closeModalBtn = document.getElementById('close-modal');
+    const modalExpr = document.getElementById('modal-expr');
+    const modalAns = document.getElementById('modal-ans');
+    const modalSteps = document.getElementById('modal-steps');
 
     let worker = null;
-    let isScanning = true;
-    let isProcessing = false;
-    let detectedResults = []; // { text, answer, x, y, width, height, timestamp }
+    let isCameraMode = true;
+    let isFrozen = false;
+    let solvedItems = []; // { displayExpr, answer, steps, box: {x, y, w, h}, ansPos: {x, y, fontSize} }
 
-    // 1. 후면 카메라 실행
+    // 1. 카메라 초기화
     async function initCamera() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: 'environment' },
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
           },
           audio: false
         });
         video.srcObject = stream;
         video.onloadedmetadata = () => {
-          resizeCanvases();
-          initOCR();
+          resizeOverlay();
         };
       } catch (err) {
-        statusBar.textContent = '카메라 권한이 필요합니다 (HTTPS 환경 확인)';
-        console.error(err);
+        statusBar.textContent = '카메라 접근 불가 - 사진 업로드를 이용하세요';
       }
+      await initOCR();
     }
 
-    function resizeCanvases() {
+    function resizeOverlay() {
       overlayCanvas.width = window.innerWidth;
       overlayCanvas.height = window.innerHeight;
+      snapCanvas.width = window.innerWidth;
+      snapCanvas.height = window.innerHeight;
+      drawOverlay();
     }
-    window.addEventListener('resize', resizeCanvases);
+    window.addEventListener('resize', resizeOverlay);
 
-    // 2. Tesseract OCR 워커 초기화
+    // 2. Tesseract OCR 초기화
     async function initOCR() {
       worker = await Tesseract.createWorker('eng');
       await worker.setParameters({
         tessedit_char_whitelist: '0123456789+-*/×÷=()xX?. ',
         tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT
       });
-      statusBar.textContent = '문제를 비추면 파란 글자로 답이 뜹니다';
-      requestAnimationFrame(renderOverlay);
-      setInterval(scanFrame, 900); // 0.9초마다 스캔
+      statusBar.textContent = '스캔 버튼을 누르거나 사진을 업로드하세요';
+      scanBtn.disabled = false;
+      uploadBtn.disabled = false;
     }
 
-    // 3. 수식 정제 및 계산
-    function solveMathExpression(rawText) {
-      // OCR 오인식 문자 교정
-      let cleaned = rawText
+    // 3. 수식 계산 및 단계별 풀이 생성기
+    function analyzeAndSolve(rawText) {
+      let displayExpr = rawText
+        .replace(/[xX]/g, '×')
+        .replace(/\*/g, '×')
+        .replace(/\//g, '÷')
+        .replace(/[=?.]/g, '')
+        .trim();
+
+      let calcExpr = rawText
         .replace(/[×xX]/g, '*')
         .replace(/÷/g, '/')
         .replace(/[=?.]/g, '')
         .replace(/\s+/g, '')
         .trim();
 
-      // 연산자가 포함된 유효한 수식인지 확인 (예: 12+5, 3*4, 100/4)
-      if (!/^\d+(\.\d+)?([+\-*/]\d+(\.\d+)?)+$/.test(cleaned)) {
+      // 기본 사칙연산 및 괄호 수식 검증
+      if (!/^[\d().+\-*/]+$/.test(calcExpr) || !/[+\-*/]/.test(calcExpr)) {
         return null;
       }
 
       try {
-        const val = math.evaluate(cleaned);
-        if (typeof val === 'number' && isFinite(val)) {
-          // 소수점 깔끔하게 정리
-          const formatted = Number.isInteger(val) ? val.toString() : Number(val.toFixed(4)).toString();
-          return { expr: cleaned, answer: formatted };
-        }
+        const finalVal = math.evaluate(calcExpr);
+        if (typeof finalVal !== 'number' || !isFinite(finalVal)) return null;
+
+        const formatNum = (n) => Number.isInteger(n) ? n.toString() : Number(n.toFixed(4)).toString();
+        const answer = formatNum(finalVal);
+        const steps = generateStepByStep(calcExpr, answer);
+
+        return { displayExpr, answer, steps };
       } catch (e) {
         return null;
       }
-      return null;
     }
 
-    // 4. 가이드 영역 크롭 후 전처리(이진화) 및 OCR 실행
-    async function scanFrame() {
-      if (!isScanning || isProcessing || !worker || video.readyState !== 4) return;
-      isProcessing = true;
+    // 연산 우선순위에 따른 단계별 풀이 텍스트 생성
+    function generateStepByStep(expr, finalAnswer) {
+      const steps = [];
+      let current = expr;
+      let stepCount = 1;
+
+      const toPretty = (s) => s.replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/\+/g, ' + ').replace(/-/g, ' - ');
+
+      steps.push(`<strong>문제 확인:</strong> ${toPretty(current)}`);
+
+      // 1단계: 괄호 내부 먼저 계산
+      const parenRegex = /\(([^()]+)\)/;
+      while (parenRegex.test(current)) {
+        current = current.replace(parenRegex, (_, inner) => {
+          const val = math.evaluate(inner);
+          const formatted = Number.isInteger(val) ? val : Number(val.toFixed(4));
+          steps.push(`<strong>${stepCount++}단계 (괄호 계산):</strong> (${toPretty(inner)}) = ${formatted}`);
+          return formatted;
+        });
+      }
+
+      // 2단계: 곱셈과 나눗셈 우선 계산
+      const mulDivRegex = /(-?\d+(?:\.\d+)?)([*/])(-?\d+(?:\.\d+)?)/;
+      while (mulDivRegex.test(current)) {
+        current = current.replace(mulDivRegex, (_, a, op, b) => {
+          const val = op === '*' ? Number(a) * Number(b) : Number(a) / Number(b);
+          const formatted = Number.isInteger(val) ? val : Number(val.toFixed(4));
+          const opName = op === '*' ? '곱셈' : '나눗셈';
+          const opSymbol = op === '*' ? '×' : '÷';
+          steps.push(`<strong>${stepCount++}단계 (${opName} 우선 계산):</strong> ${a} ${opSymbol} ${b} = ${formatted}`);
+          return formatted;
+        });
+      }
+
+      // 3단계: 덧셈과 뺄셈 순차 계산
+      const addSubRegex = /(-?\d+(?:\.\d+)?)([+-])(-?\d+(?:\.\d+)?)/;
+      while (addSubRegex.test(current)) {
+        current = current.replace(addSubRegex, (_, a, op, b) => {
+          const val = op === '+' ? Number(a) + Number(b) : Number(a) - Number(b);
+          const formatted = Number.isInteger(val) ? val : Number(val.toFixed(4));
+          const opName = op === '+' ? '덧셈' : '뺄셈';
+          steps.push(`<strong>${stepCount++}단계 (${opName} 계산):</strong> ${a} ${op} ${b} = ${formatted}`);
+          return formatted;
+        });
+      }
+
+      steps.push(`<strong>최종 정답:</strong> ${finalAnswer}`);
+      return steps;
+    }
+
+    // 4. 이미지 소스 전체 스캔 및 좌표 매핑
+    async function processImageSource(sourceElement, srcWidth, srcHeight, isCoverMode) {
+      statusBar.textContent = '장면 속 모든 문제를 분석하는 중...';
+      scanBtn.disabled = true;
+      uploadBtn.disabled = true;
+      solvedItems = [];
+      drawOverlay();
+
+      // OCR 처리용 고해상도 캔버스에 이미지 복사
+      procCanvas.width = srcWidth;
+      procCanvas.height = srcHeight;
+      procCtx.drawImage(sourceElement, 0, 0, srcWidth, srcHeight);
+
+      // 대비 보정 (글자 선명화)
+      const imgData = procCtx.getImageData(0, 0, srcWidth, srcHeight);
+      const data = imgData.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const gray = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+        // 부드러운 적응형 대비 강화
+        const enhanced = gray < 130 ? Math.max(0, gray * 0.6) : Math.min(255, gray * 1.15);
+        data[i] = data[i + 1] = data[i + 2] = enhanced;
+      }
+      procCtx.putImageData(imgData, 0, 0);
 
       try {
-        const vw = video.videoWidth;
-        const vh = video.videoHeight;
-
-        // 화면 중앙 가이드 비율(가로 82%, 세로 28%)에 맞춰 비디오 좌표 계산
-        const cropW = Math.floor(vw * 0.82);
-        const cropH = Math.floor(vh * 0.28);
-        const cropX = Math.floor((vw - cropW) / 2);
-        const cropY = Math.floor((vh - cropH) / 2);
-
-        procCanvas.width = cropW;
-        procCanvas.height = cropH;
-        procCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
-
-        // 인식률 향상을 위한 흑백 대비 강화
-        const imgData = procCtx.getImageData(0, 0, cropW, cropH);
-        const data = imgData.data;
-        for (let i = 0; i < data.length; i += 4) {
-          const gray = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
-          const contrast = gray > 135 ? 255 : 0;
-          data[i] = data[i + 1] = data[i + 2] = contrast;
-        }
-        procCtx.putImageData(imgData, 0, 0);
-
         const { data: { lines } } = await worker.recognize(procCanvas);
-        const now = Date.now();
-        const newHits = [];
 
-        // 비디오 좌표 -> 화면(Overlay) 좌표 변환 비율
-        const scaleX = overlayCanvas.width / vw;
-        const scaleY = overlayCanvas.height / vh;
+        // 화면(overlayCanvas)과 원본 이미지 간의 스케일 및 오프셋 계산
+        const canvasW = overlayCanvas.width;
+        const canvasH = overlayCanvas.height;
+        const scale = isCoverMode
+          ? Math.max(canvasW / srcWidth, canvasH / srcHeight)
+          : Math.min(canvasW / srcWidth, canvasH / srcHeight);
+
+        const offsetX = (canvasW - srcWidth * scale) / 2;
+        const offsetY = (canvasH - srcHeight * scale) / 2;
 
         if (lines && lines.length > 0) {
           for (const line of lines) {
-            const solved = solveMathExpression(line.text);
+            const solved = analyzeAndSolve(line.text);
             if (solved) {
-              const bbox = line.bbox;
-              // 크롭된 영역 내 좌표를 전체 화면 좌표로 변환
-              const screenX = (cropX + bbox.x1) * scaleX;
-              const screenY = (cropY + (bbox.y0 + bbox.y1) / 2) * scaleY;
-              const boxHeight = (bbox.y1 - bbox.y0) * scaleY;
+              const b = line.bbox;
+              const x0 = b.x0 * scale + offsetX;
+              const y0 = b.y0 * scale + offsetY;
+              const x1 = b.x1 * scale + offsetX;
+              const y1 = b.y1 * scale + offsetY;
+              const h = y1 - y0;
 
-              newHits.push({
-                expr: solved.expr,
+              solvedItems.push({
+                displayExpr: solved.displayExpr,
                 answer: solved.answer,
-                x: screenX,
-                y: screenY,
-                fontSize: Math.max(24, Math.min(54, boxHeight * 1.1)),
-                timestamp: now
+                steps: solved.steps,
+                box: { x: x0 - 6, y: y0 - 6, w: (x1 - x0) + 12, h: h + 12 },
+                ansPos: {
+                  x: x1 + 10,
+                  y: (y0 + y1) / 2,
+                  fontSize: Math.max(22, Math.min(48, h * 1.05))
+                }
               });
             }
           }
         }
 
-        if (newHits.length > 0) {
-          detectedResults = newHits;
-          statusBar.textContent = `인식됨: ${newHits[0].expr} = ${newHits[0].answer}`;
+        drawOverlay();
+        if (solvedItems.length > 0) {
+          statusBar.textContent = `${solvedItems.length}개 문제 해결! 문제나 파란 답을 터치하면 풀이가 나옵니다`;
+        } else {
+          statusBar.textContent = '수식을 찾지 못했습니다. 더 가까이서 다시 스캔해 주세요';
         }
       } catch (err) {
         console.error(err);
+        statusBar.textContent = '인식 중 오류가 발생했습니다';
       } finally {
-        isProcessing = false;
+        scanBtn.disabled = false;
+        uploadBtn.disabled = false;
+        resetBtn.style.display = 'block';
       }
     }
 
-    // 5. 문제 옆에 파란 글자로 정답 렌더링
-    function renderOverlay() {
-      overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
-      const now = Date.now();
+    // 5. 스캔 버튼 클릭 (현재 카메라 장면 정지 후 전체 스캔)
+    scanBtn.addEventListener('click', () => {
+      if (!video.videoWidth) return;
 
-      // 최근 2.5초 이내에 인식된 결과만 화면에 유지
-      detectedResults = detectedResults.filter(item => now - item.timestamp < 2500);
+      // 현재 프레임을 snapshot-canvas에 고정
+      snapCanvas.width = overlayCanvas.width;
+      snapCanvas.height = overlayCanvas.height;
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const scale = Math.max(snapCanvas.width / vw, snapCanvas.height / vh);
+      const ox = (snapCanvas.width - vw * scale) / 2;
+      const oy = (snapCanvas.height - vh * scale) / 2;
 
-      for (const item of detectedResults) {
-        const label = ` = ${item.answer}`;
-        overlayCtx.font = `900 ${item.fontSize}px 'Pretendard', sans-serif`;
-        overlayCtx.textBaseline = 'middle';
+      snapCtx.clearRect(0, 0, snapCanvas.width, snapCanvas.height);
+      snapCtx.drawImage(video, ox, oy, vw * scale, vh * scale);
+      snapCanvas.style.display = 'block';
+      isFrozen = true;
 
-        // 가독성을 위한 외곽선 및 파란색 네온 글로우
-        overlayCtx.lineWidth = 6;
-        overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
-        overlayCtx.strokeText(label, item.x + 8, item.y);
-
-        overlayCtx.shadowColor = '#0066ff';
-        overlayCtx.shadowBlur = 12;
-        overlayCtx.fillStyle = '#007bff'; // 선명한 파란 글자
-        overlayCtx.fillText(label, item.x + 8, item.y);
-        overlayCtx.shadowBlur = 0;
-      }
-
-      requestAnimationFrame(renderOverlay);
-    }
-
-    // 버튼 이벤트
-    toggleBtn.addEventListener('click', () => {
-      isScanning = !isScanning;
-      toggleBtn.textContent = isScanning ? '자동 스캔 ON' : '일시정지됨';
-      toggleBtn.classList.toggle('active', isScanning);
+      processImageSource(video, vw, vh, true);
     });
 
-    clearBtn.addEventListener('click', () => {
-      detectedResults = [];
-      statusBar.textContent = '화면을 지웠습니다';
+    // 6. 사진 업로드 처리
+    uploadBtn.addEventListener('click', () => fileInput.click());
+
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const img = new Image();
+      img.onload = () => {
+        snapCanvas.width = overlayCanvas.width;
+        snapCanvas.height = overlayCanvas.height;
+        const scale = Math.min(snapCanvas.width / img.width, snapCanvas.height / img.height);
+        const ox = (snapCanvas.width - img.width * scale) / 2;
+        const oy = (snapCanvas.height - img.height * scale) / 2;
+
+        snapCtx.fillStyle = '#000';
+        snapCtx.fillRect(0, 0, snapCanvas.width, snapCanvas.height);
+        snapCtx.drawImage(img, ox, oy, img.width * scale, img.height * scale);
+        snapCanvas.style.display = 'block';
+        isFrozen = true;
+
+        processImageSource(img, img.width, img.height, false);
+        fileInput.value = '';
+      };
+      img.src = URL.createObjectURL(file);
+    });
+
+    // 7. 카메라 복귀 버튼
+    resetBtn.addEventListener('click', () => {
+      snapCanvas.style.display = 'none';
+      isFrozen = false;
+      solvedItems = [];
+      drawOverlay();
+      resetBtn.style.display = 'none';
+      statusBar.textContent = '스캔 버튼을 누르거나 사진을 업로드하세요';
+    });
+
+    // 8. 파란 글자 정답 및 클릭 영역 렌더링
+    function drawOverlay() {
+      overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+
+      for (const item of solvedItems) {
+        const { box, ansPos, answer } = item;
+
+        // 인식된 문제 영역 은은한 파란 테두리 표시 (클릭 가능 힌트)
+        overlayCtx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+        overlayCtx.lineWidth = 2;
+        overlayCtx.setLineDash([5, 4]);
+        overlayCtx.strokeRect(box.x, box.y, box.w, box.h);
+        overlayCtx.setLineDash([]);
+
+        // 파란색 정답 텍스트 렌더링
+        const label = `= ${answer}`;
+        overlayCtx.font = `900 ${ansPos.fontSize}px 'Pretendard', sans-serif`;
+        overlayCtx.textBaseline = 'middle';
+
+        const textMetrics = overlayCtx.measureText(label);
+        item.hitArea = {
+          x: Math.min(box.x, ansPos.x - 4),
+          y: Math.min(box.y, ansPos.y - ansPos.fontSize / 2 - 6),
+          w: (ansPos.x + textMetrics.width + 10) - Math.min(box.x, ansPos.x - 4),
+          h: Math.max(box.h, ansPos.fontSize + 12)
+        };
+
+        // 흰색 외곽선 + 파란색 글자
+        overlayCtx.lineWidth = 6;
+        overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+        overlayCtx.strokeText(label, ansPos.x, ansPos.y);
+
+        overlayCtx.shadowColor = '#0066ff';
+        overlayCtx.shadowBlur = 10;
+        overlayCtx.fillStyle = '#007bff';
+        overlayCtx.fillText(label, ansPos.x, ansPos.y);
+        overlayCtx.shadowBlur = 0;
+      }
+    }
+
+    // 9. 문제 또는 파란색 정답 클릭 시 상세 풀이 팝업 열기
+    overlayCanvas.addEventListener('click', (e) => {
+      if (solvedItems.length === 0) return;
+
+      const rect = overlayCanvas.getBoundingClientRect();
+      const clickX = e.clientX - rect.left;
+      const clickY = e.clientY - rect.top;
+
+      for (const item of solvedItems) {
+        const hit = item.hitArea;
+        if (
+          hit &&
+          clickX >= hit.x &&
+          clickX <= hit.x + hit.w &&
+          clickY >= hit.y &&
+          clickY <= hit.y + hit.h
+        ) {
+          openSolutionModal(item);
+          break;
+        }
+      }
+    });
+
+    function openSolutionModal(item) {
+      modalExpr.textContent = item.displayExpr;
+      modalAns.textContent = `= ${item.answer}`;
+      modalSteps.innerHTML = item.steps.map(step => `<li>${step}</li>`).join('');
+      modal.classList.add('open');
+    }
+
+    closeModalBtn.addEventListener('click', () => modal.classList.remove('open'));
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.classList.remove('open');
     });
 
     initCamera();
